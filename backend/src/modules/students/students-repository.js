@@ -1,57 +1,89 @@
-const { processDBRequest } = require("../../utils");
+const { processDBRequest } = require('../../utils');
 
 const getRoleId = async (roleName) => {
-    const query = "SELECT id FROM roles WHERE name ILIKE $1";
-    const queryParams = [roleName];
-    const { rows } = await processDBRequest({ query, queryParams });
-    return rows[0].id;
-}
+  const query = 'SELECT id FROM roles WHERE name ILIKE $1';
+  const queryParams = [roleName];
+  const { rows } = await processDBRequest({ query, queryParams });
+  return rows[0].id;
+};
 
 const findAllStudents = async (payload) => {
-    const { name, className, section, roll } = payload;
-    let query = `
-        SELECT
-            t1.id,
-            t1.name,
-            t1.email,
-            t1.last_login AS "lastLogin",
-            t1.is_active AS "systemAccess"
-        FROM users t1
-        LEFT JOIN user_profiles t3 ON t1.id = t3.user_id
-        WHERE t1.role_id = 3`;
-    let queryParams = [];
-    if (name) {
-        query += ` AND t1.name = $${queryParams.length + 1}`;
-        queryParams.push(name);
-    }
-    if (className) {
-        query += ` AND t3.class_name = $${queryParams.length + 1}`;
-        queryParams.push(className);
-    }
-    if (section) {
-        query += ` AND t3.section_name = $${queryParams.length + 1}`;
-        queryParams.push(section);
-    }
-    if (roll) {
-        query += ` AND t3.roll = $${queryParams.length + 1}`;
-        queryParams.push(roll);
-    }
+  const { name, className, section, roll, page = 1, limit = 50 } = payload;
 
-    query += ' ORDER BY t1.id';
+  const offset = (page - 1) * limit;
 
-    const { rows } = await processDBRequest({ query, queryParams });
-    return rows;
-}
+  let filterQuery = `
+    FROM users t1
+    LEFT JOIN user_profiles t3 ON t1.id = t3.user_id
+    WHERE t1.role_id = 3
+  `;
+
+  const queryParams = [];
+
+  if (name) {
+    filterQuery += ` AND t1.name ILIKE $${queryParams.length + 1}`;
+    queryParams.push(`%${name}%`);
+  }
+  if (className) {
+    filterQuery += ` AND t3.class_name = $${queryParams.length + 1}`;
+    queryParams.push(className);
+  }
+  if (section) {
+    filterQuery += ` AND t3.section_name = $${queryParams.length + 1}`;
+    queryParams.push(section);
+  }
+  if (roll) {
+    filterQuery += ` AND t3.roll = $${queryParams.length + 1}`;
+    queryParams.push(roll);
+  }
+
+  // Use COUNT(*) OVER() to get total without running two queries
+  const query = `
+    SELECT
+      t1.id,
+      t1.name,
+      t1.email,
+      t1.last_login AS "lastLogin",
+      t1.is_active AS "systemAccess",
+      COUNT(*) OVER() AS total_count
+    ${filterQuery}
+    ORDER BY t1.id
+    LIMIT $${queryParams.length + 1} OFFSET $${queryParams.length + 2};
+  `;
+
+  queryParams.push(limit, offset);
+
+  const { rows } = await processDBRequest({ query, queryParams });
+
+  const total = rows.length ? Number(rows[0].total_count) : 0;
+  const totalPages = Math.ceil(total / limit);
+
+  return {
+    data: rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      email: r.email,
+      lastLogin: r.lastLogin,
+      systemAccess: r.systemAccess,
+    })),
+    pagination: {
+      total,
+      page: Number(page),
+      limit: Number(limit),
+      totalPages,
+    },
+  };
+};
 
 const addOrUpdateStudent = async (payload) => {
-    const query = "SELECT * FROM student_add_update($1)";
-    const queryParams = [payload];
-    const { rows } = await processDBRequest({ query, queryParams });
-    return rows[0];
-}
+  const query = 'SELECT * FROM student_add_update($1)';
+  const queryParams = [payload];
+  const { rows } = await processDBRequest({ query, queryParams });
+  return rows[0];
+};
 
 const findStudentDetail = async (id) => {
-    const query = `
+  const query = `
         SELECT
             u.id,
             u.name,
@@ -78,14 +110,14 @@ const findStudentDetail = async (id) => {
         LEFT JOIN user_profiles p ON u.id = p.user_id
         LEFT JOIN users r ON u.reporter_id = r.id
         WHERE u.id = $1`;
-    const queryParams = [id];
-    const { rows } = await processDBRequest({ query, queryParams });
-    return rows[0];
-}
+  const queryParams = [id];
+  const { rows } = await processDBRequest({ query, queryParams });
+  return rows[0];
+};
 
 const findStudentToSetStatus = async ({ userId, reviewerId, status }) => {
-    const now = new Date();
-    const query = `
+  const now = new Date();
+  const query = `
         UPDATE users
         SET
             is_active = $1,
@@ -93,29 +125,40 @@ const findStudentToSetStatus = async ({ userId, reviewerId, status }) => {
             status_last_reviewer_id = $3
         WHERE id = $4
     `;
-    const queryParams = [status, now, reviewerId, userId];
-    const { rowCount } = await processDBRequest({ query, queryParams });
-    return rowCount
-}
+  const queryParams = [status, now, reviewerId, userId];
+  const { rowCount } = await processDBRequest({ query, queryParams });
+  return rowCount;
+};
 
 const findStudentToUpdate = async (paylaod) => {
-    const { basicDetails: { name, email }, id } = paylaod;
-    const currentDate = new Date();
-    const query = `
+  const {
+    basicDetails: { name, email },
+    id,
+  } = paylaod;
+  const currentDate = new Date();
+  const query = `
         UPDATE users
         SET name = $1, email = $2, updated_dt = $3
         WHERE id = $4;
     `;
-    const queryParams = [name, email, currentDate, id];
-    const { rows } = await processDBRequest({ query, queryParams });
-    return rows;
-}
+  const queryParams = [name, email, currentDate, id];
+  const { rows } = await processDBRequest({ query, queryParams });
+  return rows;
+};
+
+const deleteStudentById = async (userId) => {
+  const query = `DELETE FROM users WHERE id = $1`;
+  const queryParams = [userId];
+  const { rowCount } = await processDBRequest({ query, queryParams });
+  return rowCount;
+};
 
 module.exports = {
-    getRoleId,
-    findAllStudents,
-    addOrUpdateStudent,
-    findStudentDetail,
-    findStudentToSetStatus,
-    findStudentToUpdate
+  getRoleId,
+  findAllStudents,
+  addOrUpdateStudent,
+  findStudentDetail,
+  findStudentToSetStatus,
+  findStudentToUpdate,
+  deleteStudentById,
 };

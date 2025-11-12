@@ -1,78 +1,112 @@
-const { ApiError, sendAccountVerificationEmail } = require("../../utils");
-const { findAllStudents, findStudentDetail, findStudentToSetStatus, addOrUpdateStudent } = require("./students-repository");
-const { findUserById } = require("../../shared/repository");
+const { ApiError, sendAccountVerificationEmail } = require('../../utils');
+const {
+  findAllStudents,
+  findStudentDetail,
+  findStudentToSetStatus,
+  addOrUpdateStudent,
+  deleteStudentById,
+} = require('./students-repository');
+const { findUserById } = require('../../shared/repository');
 
 const checkStudentId = async (id) => {
-    const isStudentFound = await findUserById(id);
-    if (!isStudentFound) {
-        throw new ApiError(404, "Student not found");
-    }
-}
+  const isStudentFound = await findUserById(id);
+  if (!isStudentFound) {
+    throw new ApiError(404, 'Student not found');
+  }
+};
 
 const getAllStudents = async (payload) => {
-    const students = await findAllStudents(payload);
-    if (students.length <= 0) {
-        throw new ApiError(404, "Students not found");
-    }
+  const result = await findAllStudents(payload);
 
-    return students;
-}
+  // If no students found, return empty but with pagination
+  if (!result.data.length) {
+    return {
+      data: [],
+      pagination: {
+        total: 0,
+        page: result.pagination.page,
+        limit: result.pagination.limit,
+        totalPages: 0,
+      },
+    };
+  }
+
+  return result;
+};
 
 const getStudentDetail = async (id) => {
-    await checkStudentId(id);
+  await checkStudentId(id);
 
-    const student = await findStudentDetail(id);
-    if (!student) {
-        throw new ApiError(404, "Student not found");
-    }
+  const student = await findStudentDetail(id);
+  if (!student) {
+    throw new ApiError(404, 'Student not found');
+  }
 
-    return student;
-}
+  return student;
+};
 
 const addNewStudent = async (payload) => {
-    const ADD_STUDENT_AND_EMAIL_SEND_SUCCESS = "Student added and verification email sent successfully.";
-    const ADD_STUDENT_AND_BUT_EMAIL_SEND_FAIL = "Student added, but failed to send verification email.";
-    try {
-        const result = await addOrUpdateStudent(payload);
-        if (!result.status) {
-            throw new ApiError(500, result.message);
-        }
-
-        try {
-            await sendAccountVerificationEmail({ userId: result.userId, userEmail: payload.email });
-            return { message: ADD_STUDENT_AND_EMAIL_SEND_SUCCESS };
-        } catch (error) {
-            return { message: ADD_STUDENT_AND_BUT_EMAIL_SEND_FAIL }
-        }
-    } catch (error) {
-        throw new ApiError(500, "Unable to add student");
-    }
-}
-
-const updateStudent = async (payload) => {
+  const ADD_STUDENT_AND_EMAIL_SEND_SUCCESS =
+    'Student added and verification email sent successfully.';
+  const ADD_STUDENT_AND_BUT_EMAIL_SEND_FAIL =
+    'Student added, but failed to send verification email.';
+  try {
     const result = await addOrUpdateStudent(payload);
     if (!result.status) {
-        throw new ApiError(500, result.message);
+      throw new ApiError(500, result.message);
     }
 
-    return { message: result.message };
-}
+    try {
+      await sendAccountVerificationEmail({
+        userId: result.userId,
+        userEmail: payload.email,
+      });
+      return { message: ADD_STUDENT_AND_EMAIL_SEND_SUCCESS };
+    } catch (error) {
+      return { message: ADD_STUDENT_AND_BUT_EMAIL_SEND_FAIL };
+    }
+  } catch (error) {
+    throw new ApiError(500, 'Unable to add student');
+  }
+};
+
+const updateStudent = async (payload) => {
+  await checkStudentId(payload.userId);
+  const result = await addOrUpdateStudent(payload);
+  if (!result.status) {
+    throw new ApiError(500, result.message);
+  }
+
+  return { message: result.message };
+};
 
 const setStudentStatus = async ({ userId, reviewerId, status }) => {
-    await checkStudentId(userId);
+  await checkStudentId(userId);
 
-    const affectedRow = await findStudentToSetStatus({ userId, reviewerId, status });
-    if (affectedRow <= 0) {
-        throw new ApiError(500, "Unable to disable student");
-    }
+  const affectedRow = await findStudentToSetStatus({
+    userId,
+    reviewerId,
+    status,
+  });
+  if (affectedRow <= 0) {
+    throw new ApiError(500, 'Unable to disable student');
+  }
 
-    return { message: "Student status changed successfully" };
-}
+  return { message: 'Student status changed successfully' };
+};
+
+const deleteStudent = async (id) => {
+  await checkStudentId(id);
+  const affected = await deleteStudentById(id);
+  if (affected <= 0) throw new ApiError(500, 'Unable to delete student');
+  return { message: 'Student deleted successfully' };
+};
 
 module.exports = {
-    getAllStudents,
-    getStudentDetail,
-    addNewStudent,
-    setStudentStatus,
-    updateStudent,
+  getAllStudents,
+  getStudentDetail,
+  addNewStudent,
+  setStudentStatus,
+  updateStudent,
+  deleteStudent,
 };
